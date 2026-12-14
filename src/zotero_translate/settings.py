@@ -17,9 +17,9 @@ comes from the ``--concurrency`` option. When both files name the same
 address and key, the two are one endpoint with one budget of flash's limit,
 and argon's ``ZT_CONCURRENCY`` is ignored (``PipelineModels``). The plugin
 cannot change any of these settings: they are the built-in model profile,
-named "Gemini" unless ``model.env`` (flash's file, ``--env-file``) says
+named "Default" unless ``model.env`` (flash's file, ``--env-file``) says
 otherwise with ``ZT_PROFILE_NAME`` (M5 ticket 02; ``load_builtin_profile_name``).
-Only the display name changes, never the profile's id ``gemini`` or a
+Only the display name changes, never the profile's id ``default`` or a
 model request; a name a user profile's name could not be (over 60
 characters, a control character) makes ``serve`` and ``run`` exit at
 startup. Only those two read it: a service shows the name it read when it
@@ -29,18 +29,23 @@ file fails no task and no listing. A user profile (ADR 0005,
 ``DEFAULT_PROFILES_DIR`` (``load_profile_settings``).
 
 ``ZT_STREAM=1`` in an endpoint file (M4 ticket 12) makes its requests
-streamed (``ModelSettings.stream``); ``0`` or no line, as for Gemini's two
-files, leaves them as they were. It is a user profile's setting: Command
-Code's DeepSeek Fast answers a plain request that thinks longer than about
-125 seconds with HTTP 524. ``run`` reads it from the files it is given.
+streamed (``ModelSettings.stream``); ``0`` or no line, as for the built-in
+profile's two files, leaves them as they were. It is a user profile's setting:
+Command Code's DeepSeek Fast answers a plain request that thinks longer than
+about 125 seconds with HTTP 524. ``run`` reads it from the files it is given.
+
+``ZT_REASONING_EFFORT`` in an endpoint file sets ``ModelSettings.reasoning_effort``
+(default ``"high"``): ``low``, ``medium``, ``high``, or ``none`` / ``off``
+(which sets ``reasoning_effort`` to ``None`` and omits it from requests).
 
 A user profile's tasks append the prompt rules for user profiles to their
 translation batch and review prompts (M4 ticket 15, ADR 0005 supplement,
 ``zotero_translate.profile_rules``): ``PipelineSettings.user_profile_rules``
 is on exactly when the settings are a user profile's
 (``load_profile_settings``: the worker's ``--profile-file``, and ``run
---profile-file``), and off for Gemini's two files (``load_pipeline_settings``
-has no way to turn it on), so Gemini's request bodies stay as they were. It
+--profile-file``), and off for the built-in profile's two files
+(``load_pipeline_settings`` has no way to turn it on), so built-in request
+bodies stay as they were. It
 is not a line of the file: the user profiles' files written before the
 ticket, and a hand-written file given to ``run --profile-file``, need no
 change.
@@ -63,16 +68,16 @@ from dataclasses import field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-DEFAULT_MODEL = "gemini-3.8-flash-high"
+DEFAULT_MODEL = "gpt-5-mini"
 DEFAULT_CONCURRENCY = 40
-DEFAULT_ARGON_MODEL = "gemini-4-argon-high"
+DEFAULT_ARGON_MODEL = "gpt-5"
 # Below the 19 of 40 concurrent requests that argon answered in two probes.
 DEFAULT_ARGON_CONCURRENCY = 16
 DEFAULT_PROFILE_CONCURRENCY = 16  # a user profile's, when it gives none (ADR 0005)
 DEFAULT_PORT = 8920
 # The built-in profile's name when ``model.env`` has no ``ZT_PROFILE_NAME``
 # (M5 ticket 02), and the longest name any profile may have.
-DEFAULT_BUILTIN_NAME = "Gemini"
+DEFAULT_BUILTIN_NAME = "Default"
 PROFILE_NAME_SETTING = "ZT_PROFILE_NAME"
 MAX_PROFILE_NAME_LENGTH = 60
 HEDGE_AFTER_SECONDS = 400.0  # a flash send this old with no end gets an argon copy
@@ -115,7 +120,7 @@ class ModelSettings:
     api_key: str = field(repr=False)
     model: str = DEFAULT_MODEL
     concurrency: int = DEFAULT_CONCURRENCY
-    reasoning_effort: str = "high"
+    reasoning_effort: str | None = "high"
     temperature: float = 1.0
     timeout_seconds: float = 480.0  # whole request, from sending to the last byte read
     max_retries: int = 3  # per request, after the first attempt (ADR 0002)
@@ -126,7 +131,7 @@ class ModelSettings:
     cache_dir: Path | None = None  # successful responses; None turns the cache off
     # Streamed requests (M4 ticket 12, ``ZT_STREAM``): the body asks for an
     # event stream, whose content deltas make the answer. Off for the
-    # built-in Gemini, whose request bodies (and cache keys) stay as they were.
+    # built-in profile, whose request bodies (and cache keys) stay as they were.
     stream: bool = False
 
 
@@ -180,7 +185,7 @@ class PipelineSettings:
     profile: dict | None = None
     # The prompt rules for user profiles only (M4 ticket 15,
     # ``zotero_translate.profile_rules``): on for every user profile's task,
-    # off for the built-in Gemini, whose prompts stay as they were.
+    # off for the built-in profile, whose prompts stay as they were.
     user_profile_rules: bool = False
 
 
@@ -233,7 +238,7 @@ def load_model_settings(
 def load_builtin_profile_name(env_file: Path) -> str:
     """The built-in profile's name in flash's environment file (M5 ticket 02).
 
-    ``ZT_PROFILE_NAME`` with its spaces at both ends removed; "Gemini" when
+    ``ZT_PROFILE_NAME`` with its spaces at both ends removed; "Default" when
     the file has no such line or its value is empty. Raise ``SettingsError``
     when the file is missing, unreadable or incomplete (as
     ``load_model_settings`` does), when the name has more than 60 characters
@@ -365,14 +370,30 @@ def _endpoint_settings(
     stream = stream_setting(values.get("ZT_STREAM", ""))
     if stream is None:
         raise SettingsError(f"环境文件 {env_file} 中的 ZT_STREAM 要是 1 或 0")
+    reasoning_effort = _reasoning_effort_setting(env_file, values.get("ZT_REASONING_EFFORT", ""))
     return ModelSettings(
         base_url=values["OPENAI_BASE_URL"].rstrip("/"),
         api_key=values["OPENAI_API_KEY"],
         model=values.get("AI_DEFAULT_MODEL") or default_model,
         concurrency=concurrency,
+        reasoning_effort=reasoning_effort,
         timeout_seconds=timeout_seconds,
         cache_dir=Path(cache_dir) if cache_dir else None,
         stream=stream,
+    )
+
+
+def _reasoning_effort_setting(env_file: Path, text: str) -> str | None:
+    """``ZT_REASONING_EFFORT``: ``low``, ``medium``, ``high``, or ``none``/``off`` (``None``)."""
+    normalized = text.strip().lower()
+    if not normalized:
+        return ModelSettings.reasoning_effort
+    if normalized in ("low", "medium", "high"):
+        return normalized
+    if normalized in ("none", "off"):
+        return None
+    raise SettingsError(
+        f"环境文件 {env_file} 中的 ZT_REASONING_EFFORT 无效：{text.strip()}（支持 low、medium、high、none、off）"
     )
 
 

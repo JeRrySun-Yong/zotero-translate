@@ -1,10 +1,11 @@
 """Model profiles (ADR 0005): which endpoint and model each role of a paper task uses.
 
-The built-in profile ``gemini`` is the two endpoints of the service's
+The built-in profile ``default`` is the two endpoints of the service's
 ``--env-file`` and ``--argon-env-file``; it cannot be edited or deleted, and
-needs no connection test. Its id is always ``gemini``; its name is
+needs no connection test. Its id is always ``default`` (with ``gemini``
+accepted as a backward-compatible alias); its name is
 ``ZT_PROFILE_NAME`` in the ``--env-file`` (M5 ticket 02, read once when the
-service starts and kept until it restarts), "Gemini" without it. The name
+service starts and kept until it restarts), "Default" without it. The name
 is for display only (answers, the name a task records, the task report, the
 messages and log lines below): no model request carries it.
 
@@ -73,8 +74,14 @@ from zotero_translate.settings import load_pipeline_settings
 from zotero_translate.settings import read_env_file
 from zotero_translate.settings import stream_setting
 
-BUILTIN_ID = "gemini"
+BUILTIN_ID = "default"
+BUILTIN_ID_ALIASES = frozenset({BUILTIN_ID, "gemini"})
 BUILTIN_NAME = DEFAULT_BUILTIN_NAME  # the built-in profile's name unless ``model.env`` gives one
+
+
+def is_builtin_id(profile_id: str | None) -> bool:
+    """Whether ``profile_id`` names the built-in profile (or its legacy alias)."""
+    return profile_id in BUILTIN_ID_ALIASES
 STATE_FILE = "model-profiles.json"  # in the data directory
 MAX_CONCURRENCY = 256
 MAX_REQUEST_TIMEOUT_SECONDS = 3600
@@ -173,14 +180,19 @@ class ProfileStore:
         """``(id, name)`` of the current profile, after the check (module docstring)."""
         with self._lock:
             state = self._state()
-            profile = self._read(state["current"]) if state["current"] else None
-            if state["current"] and not self._usable(state, profile):
+            current_id = state["current"]
+            if is_builtin_id(current_id):
+                state["current"] = None
+                self._save(state)
+                return BUILTIN_ID, self.builtin_name
+            profile = self._read(current_id) if current_id else None
+            if current_id and not self._usable(state, profile):
                 reason = (
                     "配置文件不在了或读不了"
                     if profile is None
                     else "配置的连接设置改过，尚未通过测试连接"
                 )
-                old = state["current"]
+                old = current_id
                 state["current"] = None
                 self._save(state)
                 self._log(old, "current_reset", profile.name if profile else None, reason)
@@ -195,7 +207,7 @@ class ProfileStore:
         """
         if profile_id is None:
             return self.current()
-        if profile_id == BUILTIN_ID:
+        if is_builtin_id(profile_id):
             return BUILTIN_ID, self.builtin_name
         with self._lock:
             profile = self._read(profile_id)
@@ -217,7 +229,7 @@ class ProfileStore:
 
     def get(self, profile_id: str) -> dict:
         with self._lock:
-            if profile_id == BUILTIN_ID:
+            if is_builtin_id(profile_id):
                 return self._builtin(self.current()[0])
             profile = self._existing(profile_id)
             return self._answer(profile, self._state(), self.current()[0])
@@ -240,7 +252,7 @@ class ProfileStore:
         connection setting makes the profile untested (and no longer current)."""
         fields = _validate(body, required=())
         with self._lock:
-            if profile_id == BUILTIN_ID:
+            if is_builtin_id(profile_id):
                 raise ProfileError(409, f"内置配置 {self.builtin_name} 由翻译服务的启动参数决定，不能修改")
             old = self._existing(profile_id)
             profile = Profile(**{**old.__dict__, **fields})
@@ -251,7 +263,7 @@ class ProfileStore:
     def delete(self, profile_id: str, users: int) -> dict:
         """Delete the profile; refused while ``users`` (unfinished tasks) hold it."""
         with self._lock:
-            if profile_id == BUILTIN_ID:
+            if is_builtin_id(profile_id):
                 raise ProfileError(409, f"内置配置 {self.builtin_name} 不能删除")
             profile = self._existing(profile_id)
             if users:
@@ -294,7 +306,7 @@ class ProfileStore:
     def test_settings(self, profile_id: str) -> tuple[ModelSettings, str]:
         """The settings a connection test of the profile uses, and their fingerprint."""
         with self._lock:
-            if profile_id == BUILTIN_ID:
+            if is_builtin_id(profile_id):
                 raise ProfileError(409, f"内置配置 {self.builtin_name} 不需要测试连接")
             profile = self._existing(profile_id)
             return profile.model_settings(), profile.fingerprint()
@@ -302,18 +314,20 @@ class ProfileStore:
     def apply(self, profile_id: str) -> dict:
         with self._lock:
             state = self._state()
-            if profile_id == BUILTIN_ID:
+            if is_builtin_id(profile_id):
                 name = self.builtin_name
                 state["current"] = None
+                applied_id = BUILTIN_ID
             else:
                 profile = self._existing(profile_id)
                 if not self._usable(state, profile):
                     raise ProfileError(409, "这份配置还没有通过测试连接，不能应用")
                 name = profile.name
                 state["current"] = profile_id
+                applied_id = profile_id
             self._save(state)
-            self._log(profile_id, "applied", name, None)
-            return {"current": profile_id, "name": name}
+            self._log(applied_id, "applied", name, None)
+            return {"current": applied_id, "name": name}
 
     # -- internals -----------------------------------------------------------
 

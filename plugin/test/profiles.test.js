@@ -234,10 +234,10 @@ test("the service status says it runs and which profile is current", () => {
 });
 
 test("the settings page shows the built-in profile under the name the service gives it (M5 ticket 02)", () => {
-  const renamed = { ...BUILTIN, id: "gemini", name: "GPT-5 Mini" };
-  const listing = { current: "gemini", profiles: [renamed, SAVED] };
+  const renamed = { ...BUILTIN, id: "default", name: "GPT-5 Mini" };
+  const listing = { current: "default", profiles: [renamed, SAVED] };
   assert.equal(profiles.profileRows(listing)[0].name, "GPT-5 Mini");
-  assert.equal(profiles.profileRows(listing)[0].id, "gemini");
+  assert.equal(profiles.profileRows(listing)[0].id, "default");
   assert.equal(profiles.statusView({ listing }).text, "翻译服务在运行，当前配置：GPT-5 Mini（model-main）");
   assert.equal(profiles.formFromProfile(renamed).name, "GPT-5 Mini");
 });
@@ -299,7 +299,7 @@ test("testing an unchanged saved profile sends only the test; an edited one is s
 });
 
 test("once the form is saved the page hears of it before the test starts, and the test waits for it", async () => {
-  // Saving a current profile's model makes Gemini current again in the
+  // Saving a current profile's model makes the built-in profile current again in the
   // service; the page must show that during the test (up to 60 s), not after it.
   const events = [];
   let release;

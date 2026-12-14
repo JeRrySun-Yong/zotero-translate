@@ -5,7 +5,7 @@
 
 [project]
 name = "zotero-translate"
-version = "0.1.0"
+version = "0.2.0"
 description = "Translate a paper from Zotero into a Chinese-only PDF and a bilingual side-by-side PDF."
 license = "AGPL-3.0-only"
 requires-python = "==3.12.*"

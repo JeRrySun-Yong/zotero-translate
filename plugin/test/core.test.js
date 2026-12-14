@@ -176,7 +176,7 @@ test("a row names the profile the task was submitted with", () => {
   const task = { title: "A", state: "running", profile: { id: "0123456789ab", name: "DeepSeek" } };
   assert.equal(core.taskRow(task, 0).profile, "DeepSeek");
   assert.equal(core.taskRow({ title: "A", state: "running" }, 0).profile, "");
-  assert.equal(core.taskRow({ title: "A", state: "running", profile: { id: "gemini" } }, 0).profile, "");
+  assert.equal(core.taskRow({ title: "A", state: "running", profile: { id: "default" } }, 0).profile, "");
 });
 
 test("the upload carries only the PDF bytes and the original file name", async () => {
@@ -203,7 +203,7 @@ test("the item menu names the current profile; without one it is plain 翻译为
   assert.equal(core.itemMenuLabel(""), "翻译为中文");
   assert.equal(core.itemMenuLabel(null), "翻译为中文");
   // The suffix is for the item menu's other states (no PDF selected): it comes after the profile.
-  assert.equal(core.itemMenuLabel("Gemini", "（没有 PDF）"), "翻译为中文（Gemini）（没有 PDF）");
+  assert.equal(core.itemMenuLabel("Default", "（没有 PDF）"), "翻译为中文（Default）（没有 PDF）");
   assert.equal(core.itemMenuLabel(null, "（没有 PDF）"), "翻译为中文（没有 PDF）");
 });
 
@@ -211,30 +211,30 @@ test("the switch-model submenu lists the tested profiles as radio items, the cur
   const listing = {
     current: "0123456789ab",
     profiles: [
-      { id: "gemini", name: "Gemini", builtin: true, tested: true },
+      { id: "default", name: "Default", builtin: true, tested: true },
       { id: "0123456789ab", name: "DeepSeek", builtin: false, tested: true },
       { id: "ba9876543210", name: "Untested", builtin: false, tested: false },
     ],
   };
   assert.deepEqual(core.modelMenuItems(listing), [
-    { id: "gemini", label: "Gemini", checked: false, disabled: false },
+    { id: "default", label: "Default", checked: false, disabled: false },
     { id: "0123456789ab", label: "DeepSeek", checked: true, disabled: false },
   ]);
-  assert.deepEqual(core.modelMenuItems({ ...listing, current: "gemini" }).map((item) => item.checked), [true, false]);
+  assert.deepEqual(core.modelMenuItems({ ...listing, current: "default" }).map((item) => item.checked), [true, false]);
 });
 
 // M5 ticket 02: the built-in profile's name is the service's (ZT_PROFILE_NAME in
-// model.env, default Gemini); the plugin takes every name from the listing.
+// model.env, default Default); the plugin takes every name from the listing.
 test("the menus show the name the service gives the built-in profile, whatever it is", () => {
   const listing = {
-    current: "gemini",
+    current: "default",
     profiles: [
-      { id: "gemini", name: "GPT-5 Mini", builtin: true, tested: true },
+      { id: "default", name: "GPT-5 Mini", builtin: true, tested: true },
       { id: "0123456789ab", name: "DeepSeek", builtin: false, tested: true },
     ],
   };
   assert.deepEqual(core.modelMenuItems(listing), [
-    { id: "gemini", label: "GPT-5 Mini", checked: true, disabled: false },
+    { id: "default", label: "GPT-5 Mini", checked: true, disabled: false },
     { id: "0123456789ab", label: "DeepSeek", checked: false, disabled: false },
   ]);
   const current = listing.profiles.find((profile) => profile.id === listing.current);
@@ -350,15 +350,15 @@ test("the lifecycle's source keeps the PDF's fields", () => {
 
 test("the menu's label keeps the current profile's name, and adds （没有 PDF） after it", () => {
   const item = (candidate, hasPdf) => ({ candidate, hasPdf });
-  assert.deepEqual(core.translateMenuItem([item(true, true)], "翻译为中文（Gemini）"), {
+  assert.deepEqual(core.translateMenuItem([item(true, true)], "翻译为中文（Default）"), {
     hidden: false,
     disabled: false,
-    label: "翻译为中文（Gemini）",
+    label: "翻译为中文（Default）",
   });
-  assert.deepEqual(core.translateMenuItem([item(true, false)], "翻译为中文（Gemini）"), {
+  assert.deepEqual(core.translateMenuItem([item(true, false)], "翻译为中文（Default）"), {
     hidden: false,
     disabled: true,
-    label: `翻译为中文（Gemini）${core.NO_PDF_SUFFIX}`,
+    label: `翻译为中文（Default）${core.NO_PDF_SUFFIX}`,
   });
 });
 

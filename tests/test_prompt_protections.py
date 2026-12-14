@@ -1,7 +1,7 @@
 """The batch retry path, prompt rules for user profiles, and short labels (M4 ticket 15).
 
-Ticket 15 redoes the parts of ticket 14 that leave Gemini (the built-in
-profile) unchanged:
+Ticket 15 redoes the parts of ticket 14 that leave the built-in profile
+unchanged:
 
 - A blank translation fails (1b): a batch item that is empty or only
   whitespace is not applied; like any item that fails the engine's checks it
@@ -11,8 +11,8 @@ profile) unchanged:
 - A null draft is not a source the review kept (1c): the review hands back
   the ids whose source it kept and recorded; any other null is redone alone
   with the simple prompt.
-- The built-in Gemini profile's translation batch and review request bodies
-  are pinned by their cache keys from before the ticket.
+- The built-in profile's translation batch and review request bodies
+  are pinned by their cache keys.
 - Prompt rules for user profiles only (2a, 2b; ADR 0005 supplement): a
   user profile's task appends a rules block to every translation batch
   prompt (literal values) and to every review prompt (literal values, and
@@ -125,16 +125,15 @@ def test_a_null_draft_is_redone_alone_not_taken_for_a_kept_source(tmp_path_facto
 
 # -- the built-in profile's prompts, pinned ----------------------------------
 
-# Cache keys of the sample prompts' request bodies, computed before ticket 15
-# with the integration branch's code (ce39e0b): Gemini's cached answers still
-# hit when these hold.
-GEMINI_BATCH_KEY = "836bf41dfb7519af9d681a50752014b7589960e5a6adc236282232a5dd76ac50"
-GEMINI_REVIEW_KEY = "4598d5f69572e413351a5db7db6885fe8336aa40b7095c1e1a5de24df167df58"
+# Cache keys of the sample prompts' request bodies for the built-in default
+# profile (``gpt-5-mini``): user profiles' prompt rules must leave these unchanged.
+BUILTIN_BATCH_KEY = "8b20d67ea9d7a60870456086430e41bf03ba7727b13b6933915f787492855644"
+BUILTIN_REVIEW_KEY = "4857c695a513bea3728e6423d980f5b58ffef7a3ab203f7c8672713a773d7c56"
 
 
 def test_the_built_in_profile_sends_the_batch_and_review_prompts_of_before():
-    assert sample_prompts.key(sample_prompts.batch_prompt(batch_extra_rules=None)) == GEMINI_BATCH_KEY
-    assert sample_prompts.key(sample_prompts.review_prompt()) == GEMINI_REVIEW_KEY
+    assert sample_prompts.key(sample_prompts.batch_prompt(batch_extra_rules=None)) == BUILTIN_BATCH_KEY
+    assert sample_prompts.key(sample_prompts.review_prompt()) == BUILTIN_REVIEW_KEY
 
 
 LITERAL_RULE = "set notation"
@@ -203,26 +202,26 @@ def test_the_rules_are_on_for_a_user_profile_and_off_for_the_built_in_one(tmp_pa
     assert "user_profile_rules" not in inspect.signature(load_pipeline_settings).parameters
 
 
-def test_a_user_profile_task_sends_the_rules_and_a_gemini_task_does_not(start_service):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
-        gemini_task = service.submit()
-        assert service.wait(gemini_task)["state"] == "succeeded"
+def test_a_user_profile_task_sends_the_rules_and_a_builtin_task_does_not(start_service):
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
+        builtin_task = service.submit()
+        assert service.wait(builtin_task)["state"] == "succeeded"
         _apply_new_profile(service, deepseek)
         user_task = service.submit()
         final = service.wait(user_task)
         user_report = service.report(user_task)
-        gemini_report = service.report(gemini_task)
+        builtin_report = service.report(builtin_task)
 
     assert final["state"] == "succeeded", final["error"]
-    for model, rules in ((gemini, False), (deepseek, True)):
+    for model, rules in ((default_model, False), (deepseek, True)):
         batches = model.requests_of("translate_batch")
         reviews = model.requests_of("review")
         assert batches and reviews
         assert all((profile_rules.BATCH_RULES in r.prompt) is rules for r in batches)
         assert all((profile_rules.REVIEW_RULES in r.prompt) is rules for r in reviews)
     assert user_report["model"]["user_profile_rules"] is True
-    assert gemini_report["model"]["user_profile_rules"] is False
+    assert builtin_report["model"]["user_profile_rules"] is False
 
 
 def _run(tmp_path, *options, env=None) -> subprocess.CompletedProcess:

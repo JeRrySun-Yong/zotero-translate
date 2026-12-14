@@ -277,6 +277,7 @@ from zotero_translate.profiles import BUILTIN_ID
 from zotero_translate.profiles import BUILTIN_NAME
 from zotero_translate.profiles import ProfileError
 from zotero_translate.profiles import ProfileStore
+from zotero_translate.profiles import is_builtin_id
 from zotero_translate.request_log import load_records
 from zotero_translate.settings import DEFAULT_PROFILES_DIR
 from zotero_translate.settings import SettingsError
@@ -351,7 +352,7 @@ _PROFILE_EVENTS = {
     "tested": "测试连接",  # the reason is the outcome
     "applied": "应用配置",
     # Its file is gone, or it is no longer tested. {builtin} is the built-in
-    # profile's name (Gemini unless model.env's ZT_PROFILE_NAME says otherwise).
+    # profile's name (Default unless model.env's ZT_PROFILE_NAME says otherwise).
     "current_reset": "当前配置改回 {builtin}",
 }
 
@@ -1163,7 +1164,7 @@ class TaskQueue:
         """
         directory = self.tasks_dir / task_id
         profile = _task_profile(directory, self.profiles.builtin_name)
-        if profile["id"] == BUILTIN_ID:
+        if is_builtin_id(profile["id"]):
             model_options = [
                 "--env-file",
                 str(self.env_file),

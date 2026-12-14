@@ -1,6 +1,6 @@
 """Model profiles through the translation service's HTTP interface (M4 ticket 02).
 
-The service lists the built-in profile "Gemini" (its start options) and the
+The service lists the built-in profile "Default" (its start options) and the
 user profiles saved in its profiles directory, never with their API keys;
 creates, edits and deletes user profiles; tests a profile's connection with
 one small request; and applies a profile that passed its test as the current
@@ -28,7 +28,7 @@ HEADERS = {"X-Zotero-Translate": "1"}
 KEY = "sk-profile-secret-key-4321"
 OTHER_KEY = "sk-profile-other-key-8765"
 PROFILE_MODEL = "fake-deepseek-v4.1-flash"
-CURRENT_RESET = "event=当前配置改回 Gemini"
+CURRENT_RESET = "event=当前配置改回 Default"
 
 
 def _write(service, method: str, path: str, body: dict | None = None) -> httpx.Response:
@@ -62,16 +62,16 @@ def _closed_port_url() -> str:
 
 
 def test_a_new_profile_is_listed_without_its_key(start_service):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
         created = _create(service, deepseek, concurrency=8)
         listing = service.http.get("/profiles")
 
     assert listing.status_code == 200
     profiles = listing.json()
-    assert profiles["current"] == "gemini"
+    assert profiles["current"] == "default"
     builtin, profile = profiles["profiles"]
-    assert builtin["id"] == "gemini" and builtin["builtin"] and builtin["name"] == "Gemini"
+    assert builtin["id"] == "default" and builtin["builtin"] and builtin["name"] == "Default"
     assert builtin["current"] and builtin["tested"]
     assert profile == created
     assert profile["name"] == "DeepSeek"
@@ -153,8 +153,8 @@ def test_an_edit_keeps_the_key_unless_given_and_untests_the_profile(start_servic
     ],
 )
 def test_the_connection_test_tells_each_outcome_apart(start_service, case, expected):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
         if case in ("401", "403", "404", "timeout"):
             deepseek.inject_error(case, kind="connection_test")
         if case == "unparseable":
@@ -200,8 +200,8 @@ def test_the_answer_is_read_from_content_only(start_service):
 
 
 def test_only_a_profile_that_passed_its_test_can_be_applied(start_service):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
         profile = _create(service, deepseek)
         path = f"/profiles/{profile['id']}"
 
@@ -211,7 +211,7 @@ def test_only_a_profile_that_passed_its_test_can_be_applied(start_service):
         assert _write(service, "POST", f"{path}/test").json()["result"] == "unauthorized"
         failed = _write(service, "POST", f"{path}/apply")
         assert failed.status_code == 409, failed.text
-        assert _profiles(service)["current"] == "gemini"
+        assert _profiles(service)["current"] == "default"
 
         assert _write(service, "POST", f"{path}/test").json()["ok"]
         applied = _write(service, "POST", f"{path}/apply")
@@ -221,13 +221,13 @@ def test_only_a_profile_that_passed_its_test_can_be_applied(start_service):
         assert _listed(service, profile["id"])["current"]
         assert any(f"profile={profile['id']} event=应用配置" in line for line in service.output)
 
-        # A new key is untested: the current profile goes back to Gemini.
+        # A new key is untested: the current profile goes back to Default.
         assert _write(service, "PUT", path, {"api_key": OTHER_KEY}).status_code == 200
-        assert _profiles(service)["current"] == "gemini"
+        assert _profiles(service)["current"] == "default"
         assert sum(CURRENT_RESET in line for line in service.output) == 1
 
-        # Gemini needs no test.
-        assert _write(service, "POST", "/profiles/gemini/apply").status_code == 200
+        # Default needs no test.
+        assert _write(service, "POST", "/profiles/default/apply").status_code == 200
         assert _write(service, "POST", "/profiles/0123456789ab/apply").status_code == 404
 
 
@@ -272,9 +272,9 @@ def test_write_requests_without_the_header_or_a_json_body_are_refused(start_serv
     assert all(r.json()["error"] for r in refused)
     assert preflight.status_code >= 400
     assert not any(h.lower().startswith("access-control-") for h in preflight.headers)
-    assert [p["name"] for p in profiles["profiles"]] == ["Gemini", "DeepSeek"]
+    assert [p["name"] for p in profiles["profiles"]] == ["Default", "DeepSeek"]
     assert profiles["profiles"][1]["base_url"] == model.base_url
-    assert profiles["current"] == "gemini"
+    assert profiles["current"] == "default"
 
 
 def test_the_current_profile_survives_a_restart_and_falls_back_when_its_file_is_gone(tmp_path):
@@ -300,8 +300,8 @@ def test_the_current_profile_survives_a_restart_and_falls_back_when_its_file_is_
         finally:
             stop_service(service)
 
-    assert profiles["current"] == "gemini"
-    assert [p["id"] for p in profiles["profiles"]] == ["gemini"]
+    assert profiles["current"] == "default"
+    assert [p["id"] for p in profiles["profiles"]] == ["default"]
     [reset] = [line for line in service.output if CURRENT_RESET in line]
     assert f"profile={profile['id']}" in reset and "reason=" in reset
 
@@ -313,8 +313,8 @@ def test_the_service_notices_a_deleted_file_while_it_runs(start_service):
         assert _write(service, "POST", f"/profiles/{profile['id']}/test").json()["ok"]
         assert _write(service, "POST", f"/profiles/{profile['id']}/apply").status_code == 200
         (service.profiles_dir / f"{profile['id']}.env").unlink()
-        assert _profiles(service)["current"] == "gemini"
-        assert _profiles(service)["current"] == "gemini"
+        assert _profiles(service)["current"] == "default"
+        assert _profiles(service)["current"] == "default"
     assert sum(CURRENT_RESET in line for line in service.output) == 1
 
 
@@ -323,10 +323,10 @@ def test_deleting_profiles(start_service, tmp_path):
     pause.mkdir()
     with FakeModel() as model:
         service = start_service(model, env={"ZT_TEST_PAUSE_AFTER_MARKER": str(pause)})
-        # Gemini is the service's start options: no edit, no delete, no test.
-        assert _write(service, "DELETE", "/profiles/gemini").status_code == 409
-        assert _write(service, "PUT", "/profiles/gemini", {"name": "x"}).status_code == 409
-        assert _write(service, "POST", "/profiles/gemini/test").status_code == 409
+        # Default is the service's start options: no edit, no delete, no test.
+        assert _write(service, "DELETE", "/profiles/default").status_code == 409
+        assert _write(service, "PUT", "/profiles/default", {"name": "x"}).status_code == 409
+        assert _write(service, "POST", "/profiles/default/test").status_code == 409
 
         current = _create(service, model)
         assert _write(service, "POST", f"/profiles/{current['id']}/test").json()["ok"]
@@ -346,10 +346,10 @@ def test_deleting_profiles(start_service, tmp_path):
 
         cancelled = service.http.post(f"/tasks/{task_id}/cancel")
         assert cancelled.status_code == 200, cancelled.text
-        # The current profile may be deleted once no task uses it: back to Gemini.
+        # The current profile may be deleted once no task uses it: back to Default.
         assert _write(service, "DELETE", f"/profiles/{current['id']}").status_code == 200
-        assert _profiles(service)["current"] == "gemini"
-        assert [p["id"] for p in _profiles(service)["profiles"]] == ["gemini"]
+        assert _profiles(service)["current"] == "default"
+        assert [p["id"] for p in _profiles(service)["profiles"]] == ["default"]
 
 
 @pytest.mark.parametrize("fault", ["200_echo", "400_echo"])
@@ -357,9 +357,9 @@ def test_a_key_the_endpoint_echoes_is_redacted(start_service, fault):
     """An endpoint that echoes the request's Authorization header, in an
     answer or an error, gets no key into the answer, the saved test result
     or the event log."""
-    with FakeModel() as gemini, FakeModel() as deepseek:
+    with FakeModel() as default_model, FakeModel() as deepseek:
         deepseek.inject_error(fault, kind="connection_test")
-        service = start_service(gemini)
+        service = start_service(default_model)
         profile = _create(service, deepseek)
         response = _write(service, "POST", f"/profiles/{profile['id']}/test")
         listing = service.http.get("/profiles").text
@@ -385,14 +385,14 @@ def test_a_submission_may_name_its_profile(start_service, tmp_path):
     """A retry resubmits the paper with the profile of the failed task, whatever is current."""
     pause = tmp_path / "pause"
     pause.mkdir()
-    with FakeModel() as gemini, FakeModel() as deepseek:
+    with FakeModel() as default_model, FakeModel() as deepseek:
         # No task gets past its process marker: no paper runs.
-        service = start_service(gemini, env={"ZT_TEST_PAUSE_AFTER_MARKER": str(pause)})
+        service = start_service(default_model, env={"ZT_TEST_PAUSE_AFTER_MARKER": str(pause)})
         tested = _create(service, deepseek)
         assert _write(service, "POST", f"/profiles/{tested['id']}/test").json()["ok"]
         untested = _create(service, deepseek, name="DeepSeek Fast")
 
-        named = _submit(service, tested["id"])  # Gemini is current
+        named = _submit(service, tested["id"])  # Default is current
         assert named.status_code == 201, named.text
         # The answer names the profile the task records, so the plugin can
         # keep it even when it never gets to query the task (cancel at once).
@@ -400,9 +400,12 @@ def test_a_submission_may_name_its_profile(start_service, tmp_path):
         assert service.status(named.json()["task_id"])["profile"] == {"id": tested["id"], "name": "DeepSeek"}
 
         assert _write(service, "POST", f"/profiles/{tested['id']}/apply").status_code == 200
-        gemini_named = _submit(service, "gemini")
-        assert gemini_named.json()["profile"] == {"id": "gemini", "name": "Gemini"}
-        assert service.status(gemini_named.json()["task_id"])["profile"] == {"id": "gemini", "name": "Gemini"}
+        default_named = _submit(service, "default")
+        assert default_named.json()["profile"] == {"id": "default", "name": "Default"}
+        assert service.status(default_named.json()["task_id"])["profile"] == {"id": "default", "name": "Default"}
+        # Legacy alias "gemini" resolves to the built-in profile as well.
+        alias_named = _submit(service, "gemini")
+        assert alias_named.json()["profile"] == {"id": "default", "name": "Default"}
         current = _submit(service)
         assert current.json()["profile"] == {"id": tested["id"], "name": "DeepSeek"}
         assert service.status(current.json()["task_id"])["profile"]["id"] == tested["id"]
@@ -420,7 +423,20 @@ def test_a_submission_may_name_its_profile(start_service, tmp_path):
         "malformed": 422,
     }
     assert all(r.json()["error"] for r in refused.values())
-    assert len(tasks) == 3  # a refused submission leaves no task behind
+    assert len(tasks) == 4  # a refused submission leaves no task behind
+
+
+def test_legacy_gemini_id_works_as_builtin_alias(start_service):
+    with FakeModel() as model:
+        service = start_service(model)
+        assert service.http.get("/profiles/gemini").json()["id"] == "default"
+        assert _write(service, "DELETE", "/profiles/gemini").status_code == 409
+        assert _write(service, "PUT", "/profiles/gemini", {"name": "x"}).status_code == 409
+        assert _write(service, "POST", "/profiles/gemini/test").status_code == 409
+        assert _write(service, "POST", "/profiles/gemini/apply").json() == {
+            "current": "default",
+            "name": "Default",
+        }
 
 
 BAD_ADDRESSES = ["not a url", "ftp://x", "http://", "http:///v1", "http://[::1", "http://host:99999/v1"]
@@ -471,8 +487,8 @@ def test_an_answer_whose_content_is_not_text_is_unparseable(start_service, fault
 
 # M4 ticket 12: a profile's "stream" setting (streamed requests, ZT_STREAM).
 def test_a_profile_streams_its_requests_once_stream_is_set_and_tested_again(start_service):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
         profile = _create(service, deepseek)
         assert profile["stream"] is False  # the default
         path = f"/profiles/{profile['id']}"
@@ -485,7 +501,7 @@ def test_a_profile_streams_its_requests_once_stream_is_set_and_tested_again(star
         assert streamed.status_code == 200, streamed.text
         assert streamed.json()["stream"] is True
         assert not streamed.json()["tested"]  # a new connection setting
-        assert _profiles(service)["current"] == "gemini"
+        assert _profiles(service)["current"] == "default"
         assert sum(CURRENT_RESET in line for line in service.output) == 1
         assert 'ZT_STREAM="1"' in file.read_text("utf-8")
         assert _listed(service, profile["id"])["stream"] is True

@@ -7,7 +7,7 @@ endpoint file, ``stream`` in a profile): the request body then has
 ``"stream": true`` and the client joins the ``delta.content`` of the event
 stream into the answer, which then goes through the caller's check as
 before. With streaming off, the body is exactly what it was before (the
-built-in Gemini's cache keys do not change).
+built-in profile's cache keys do not change).
 
 These tests drive the pipeline model client against the fake model; the
 profile setting through the service is in ``test_model_profiles.py``.
@@ -117,14 +117,13 @@ def test_a_stream_that_breaks_off_every_time_fails_with_a_readable_reason(tmp_pa
     assert len(fake.requests) == 4
 
 
-# The cache key of this body as the client built it before ticket 12
-# (computed at 6ed6590): with streaming off, Gemini's cached answers still hit.
-GEMINI_KEY_BEFORE = "d0ab888fdff3b1952e09de2a3b728ab03bb2643bfd0ec919115cbf27430ba02d"
+# The cache key of this body with streaming off.
+BUILTIN_KEY_BEFORE = "2fffd2e1f9c844f15c76ea2880c01997483c9b79e32e3404df0da114f29d4681"
 
 
 def test_with_streaming_off_the_request_body_and_its_cache_key_are_as_before(tmp_path):
     with FakeModel() as fake:
-        settings = _settings(fake, tmp_path, model="gemini-3.8-flash-high")
+        settings = _settings(fake, tmp_path, model="gpt-5-mini")
         assert settings.stream is False  # the default
         client = ModelClient(settings)
         try:
@@ -135,15 +134,15 @@ def test_with_streaming_off_the_request_body_and_its_cache_key_are_as_before(tmp
 
     [request] = fake.requests
     before = {
-        "model": "gemini-3.8-flash-high",
+        "model": "gpt-5-mini",
         "messages": MESSAGES,
         "temperature": 1.0,
         "reasoning_effort": "high",
     }
     # The bytes on the wire: httpx's JSON of the body as it was, key order included.
     assert request.raw_body == json.dumps(before, ensure_ascii=False, separators=(",", ":")).encode()
-    assert ResponseCache.key(body) == GEMINI_KEY_BEFORE
-    assert ResponseCache.key({**body, "stream": True}) != GEMINI_KEY_BEFORE
+    assert ResponseCache.key(body) == BUILTIN_KEY_BEFORE
+    assert ResponseCache.key({**body, "stream": True}) != BUILTIN_KEY_BEFORE
 
 
 def _env_file(tmp_path: Path, name: str, extra: str = "") -> Path:

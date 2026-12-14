@@ -494,11 +494,11 @@ test("a retry the service refuses shows its reason and keeps the task's profile"
   assert.deepEqual(env.lifecycle.tasks[0].profile, PROFILE); // no fallback to the current profile
 });
 
-const GEMINI = { id: "gemini", name: "Gemini", builtin: true, tested: true };
-const PROFILES = [GEMINI, { ...PROFILE, tested: true }];
+const DEFAULT_PROFILE = { id: "default", name: "Default", builtin: true, tested: true };
+const PROFILES = [DEFAULT_PROFILE, { ...PROFILE, tested: true }];
 
 test("a switch made in the model menu is the profile the next submission records", async () => {
-  let current = { id: GEMINI.id, name: GEMINI.name };
+  let current = { id: DEFAULT_PROFILE.id, name: DEFAULT_PROFILE.name };
   const client = {
     status: async () => ({ listing: { current: current.id, profiles: PROFILES } }),
     apply: async (id) => {
@@ -531,10 +531,10 @@ test("a switch made in the model menu is the profile the next submission records
   assert.equal(forms[0].get("profile"), null);
   assert.equal(forms[1].get("profile"), null);
   assert.deepEqual(env.lifecycle.tasks.map((task) => task.profile), [
-    { id: GEMINI.id, name: GEMINI.name },
+    { id: DEFAULT_PROFILE.id, name: DEFAULT_PROFILE.name },
     { id: PROFILE.id, name: PROFILE.name },
   ]);
-  assert.deepEqual(env.lifecycle.rows().map((row) => row.profile), ["Gemini", "DeepSeek"]);
+  assert.deepEqual(env.lifecycle.rows().map((row) => row.profile), ["Default", "DeepSeek"]);
 });
 
 test("after Zotero restarts, saved tasks are queried again and still attached", async () => {

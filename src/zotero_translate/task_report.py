@@ -140,7 +140,7 @@ class TaskReport:
                     "copies": self.models.flash.hedge_count,
                 },
                 # The prompt rules for user profiles only (M4 ticket 15,
-                # ``zotero_translate.profile_rules``): False for Gemini.
+                # ``zotero_translate.profile_rules``): False for the built-in profile.
                 "user_profile_rules": self.user_profile_rules,
                 "endpoints": {
                     name: {

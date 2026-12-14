@@ -10,9 +10,9 @@ const vm = require("node:vm");
 const Core = require("../addon/content/core.js");
 const { createModelMenu } = require("../addon/content/model-menu.js");
 
-const GEMINI = { id: "gemini", name: "Gemini", builtin: true, tested: true };
+const DEFAULT_PROFILE = { id: "default", name: "Default", builtin: true, tested: true };
 const DEEPSEEK = { id: "0123456789ab", name: "DeepSeek", tested: true };
-const listing = (current) => ({ current, profiles: [GEMINI, DEEPSEEK] });
+const listing = (current) => ({ current, profiles: [DEFAULT_PROFILE, DEEPSEEK] });
 
 class Element {
   constructor() {
@@ -80,24 +80,24 @@ test("a refused switch puts the check back on the current profile even though th
   const notices = [];
   plugin._tell = (text) => notices.push(text);
   plugin.modelMenu = createModelMenu({
-    client: { status: async () => ({ listing: listing(GEMINI.id) }), apply: async () => ({ error: "这份配置还没有通过测试连接" }) },
+    client: { status: async () => ({ listing: listing(DEFAULT_PROFILE.id) }), apply: async () => ({ error: "这份配置还没有通过测试连接" }) },
     onChange: () => plugin._drawModelMenu(window),
   });
   await plugin.modelMenu.refresh();
-  assert.deepEqual(checked(popup), ["Gemini"]);
-  assert.equal(itemMenu.attributes.label, "翻译为中文（Gemini）");
+  assert.deepEqual(checked(popup), ["Default"]);
+  assert.equal(itemMenu.attributes.label, "翻译为中文（Default）");
 
   // XUL checks the clicked radio itself, before the command handler runs.
   popup.children[0].checked = false;
   popup.children[1].checked = true;
   await plugin.switchToProfile(DEEPSEEK.id);
-  assert.deepEqual(checked(popup), ["Gemini"]);
-  assert.equal(itemMenu.attributes.label, "翻译为中文（Gemini）");
+  assert.deepEqual(checked(popup), ["Default"]);
+  assert.equal(itemMenu.attributes.label, "翻译为中文（Default）");
   assert.deepEqual(notices, ["没有切换模型：这份配置还没有通过测试连接"]);
 
   // The next query answers with the same list (the redraw's items are unchanged).
   await plugin.modelMenu.refresh();
-  assert.deepEqual(checked(popup), ["Gemini"]);
+  assert.deepEqual(checked(popup), ["Default"]);
 });
 
 test("a switch superseded by a newer one says nothing, even when it fails late", async () => {
@@ -110,7 +110,7 @@ test("a switch superseded by a newer one says nothing, even when it fails late",
   const waiting = [];
   plugin.modelMenu = createModelMenu({
     client: {
-      status: async () => ({ listing: listing(GEMINI.id) }),
+      status: async () => ({ listing: listing(DEFAULT_PROFILE.id) }),
       apply: (id) => new Promise((resolve) => waiting.push({ id, resolve })),
     },
     onChange: () => plugin._drawModelMenu(window),
@@ -119,15 +119,15 @@ test("a switch superseded by a newer one says nothing, even when it fails late",
 
   popup.children[1].checked = true; // the click on DeepSeek, checked by XUL
   const first = plugin.switchToProfile(DEEPSEEK.id);
-  const second = plugin.switchToProfile(GEMINI.id);
-  popup.children[0].checked = true; // the click on Gemini in another window
+  const second = plugin.switchToProfile(DEFAULT_PROFILE.id);
+  popup.children[0].checked = true; // the click on Default in another window
   popup.children[1].checked = false;
   waiting[1].resolve({ ok: true }); // the newer switch answers first
   await second;
   waiting[0].resolve({ error: "这份配置还没有通过测试连接" }); // the older one, too late
   await first;
   assert.deepEqual(notices, []);
-  assert.deepEqual(checked(popup), ["Gemini"]);
+  assert.deepEqual(checked(popup), ["Default"]);
 });
 
 test("the item menu's label names the current profile; （没有 PDF） follows it", async () => {

@@ -1,8 +1,8 @@
 """The built-in model profile's name comes from ``model.env`` (M5 ticket 02).
 
 ``ZT_PROFILE_NAME`` in the flash environment file (``--env-file``) names the
-built-in profile; without it, or with an empty value, it is still "Gemini".
-Only the name changes: its id stays ``gemini``, and the name never reaches a
+built-in profile; without it, or with an empty value, it is still "Default".
+Only the name changes: its id stays ``default``, and the name never reaches a
 model request, so the request bodies and cache keys are as before. A name
 the user profiles would refuse (over 60 characters, a control character)
 stops ``serve`` and ``run`` at startup.
@@ -70,24 +70,24 @@ def _builtin(service) -> dict:
 # -- the name in the service ---------------------------------------------------
 
 
-def test_the_env_file_names_the_builtin_profile_and_its_id_stays_gemini(tmp_path):
+def test_the_env_file_names_the_builtin_profile_and_its_id_stays_default(tmp_path):
     with FakeModel() as model:
         service = launch_service(model, tmp_path, env_file=_env_file(tmp_path, model))
         try:
             listing = _profiles(service)
-            one = service.http.get("/profiles/gemini")
-            applied = _write(service, "POST", "/profiles/gemini/apply")
+            one = service.http.get("/profiles/default")
+            applied = _write(service, "POST", "/profiles/default/apply")
         finally:
             stop_service(service)
 
-    assert listing["current"] == "gemini"
+    assert listing["current"] == "default"
     [builtin] = listing["profiles"]
-    assert builtin["id"] == "gemini" and builtin["name"] == NAME
+    assert builtin["id"] == "default" and builtin["name"] == NAME
     assert builtin["builtin"] and builtin["current"] and builtin["tested"]
     assert one.status_code == 200 and one.json() == builtin
     assert applied.status_code == 200, applied.text
-    assert applied.json() == {"current": "gemini", "name": NAME}
-    assert "Gemini" not in json.dumps(listing)
+    assert applied.json() == {"current": "default", "name": NAME}
+    assert "Default" not in json.dumps(listing)
 
 
 def test_a_submitted_task_records_the_name(tmp_path):
@@ -105,17 +105,17 @@ def test_a_submitted_task_records_the_name(tmp_path):
             named = service.http.post(
                 "/tasks",
                 files={"file": ("paper.pdf", EXCERPT.read_bytes(), "application/pdf")},
-                data={"filename": "paper.pdf", "profile": "gemini"},
+                data={"filename": "paper.pdf", "profile": "default"},
             )
             status = service.status(task_id)
             recorded = json.loads((service.data_dir / "tasks" / task_id / "task.json").read_text("utf-8"))
         finally:
             stop_service(service)
 
-    assert status["profile"] == {"id": "gemini", "name": NAME}
+    assert status["profile"] == {"id": "default", "name": NAME}
     assert named.status_code == 201, named.text
-    assert named.json()["profile"] == {"id": "gemini", "name": NAME}
-    assert (recorded["profile_id"], recorded["profile_name"]) == ("gemini", NAME)
+    assert named.json()["profile"] == {"id": "default", "name": NAME}
+    assert (recorded["profile_id"], recorded["profile_name"]) == ("default", NAME)
 
 
 def test_the_errors_about_the_builtin_profile_name_it(tmp_path):
@@ -123,9 +123,9 @@ def test_the_errors_about_the_builtin_profile_name_it(tmp_path):
         service = launch_service(model, tmp_path, env_file=_env_file(tmp_path, model))
         try:
             refused = [
-                _write(service, "DELETE", "/profiles/gemini"),
-                _write(service, "PUT", "/profiles/gemini", {"name": "x"}),
-                _write(service, "POST", "/profiles/gemini/test"),
+                _write(service, "DELETE", "/profiles/default"),
+                _write(service, "PUT", "/profiles/default", {"name": "x"}),
+                _write(service, "POST", "/profiles/default/test"),
             ]
         finally:
             stop_service(service)
@@ -133,7 +133,7 @@ def test_the_errors_about_the_builtin_profile_name_it(tmp_path):
     assert [r.status_code for r in refused] == [409, 409, 409]
     for response in refused:
         assert NAME in response.json()["error"], response.text
-        assert "Gemini" not in response.json()["error"]
+        assert "Default" not in response.json()["error"]
 
 
 @pytest.mark.parametrize(
@@ -141,18 +141,18 @@ def test_the_errors_about_the_builtin_profile_name_it(tmp_path):
     ["", "ZT_PROFILE_NAME=\n", 'ZT_PROFILE_NAME=""\n', 'ZT_PROFILE_NAME="   "\n'],
     ids=["no-key", "empty", "empty-quoted", "blank-quoted"],
 )
-def test_without_a_name_the_builtin_profile_is_still_gemini(tmp_path, line):
+def test_without_a_name_the_builtin_profile_is_still_default(tmp_path, line):
     with FakeModel() as model:
         service = launch_service(model, tmp_path, env_file=_env_file(tmp_path, model, line))
         try:
             builtin = _builtin(service)
-            refused = _write(service, "DELETE", "/profiles/gemini")
+            refused = _write(service, "DELETE", "/profiles/default")
         finally:
             stop_service(service)
 
-    assert (builtin["id"], builtin["name"]) == ("gemini", "Gemini")
+    assert (builtin["id"], builtin["name"]) == ("default", "Default")
     assert refused.status_code == 409
-    assert refused.json()["error"] == "内置配置 Gemini 不能删除"
+    assert refused.json()["error"] == "内置配置 Default 不能删除"
 
 
 def test_the_quoted_name_and_its_spaces_are_taken_as_written(tmp_path):
@@ -174,7 +174,7 @@ def test_the_name_shows_where_the_current_profile_goes_back_to_the_builtin_one(t
             assert _write(service, "POST", f"/profiles/{profile['id']}/apply").status_code == 200
             # A new key is untested: the current profile goes back to the built-in one.
             assert _write(service, "PUT", f"/profiles/{profile['id']}", {"api_key": OTHER_KEY}).status_code == 200
-            assert _profiles(service)["current"] == "gemini"
+            assert _profiles(service)["current"] == "default"
         finally:
             stop_service(service)
 
@@ -189,7 +189,7 @@ def test_a_rename_between_runs_keeps_the_current_user_profile(tmp_path):
             profile = _create(first, model)
             assert _write(first, "POST", f"/profiles/{profile['id']}/test").json()["ok"]
             assert _write(first, "POST", f"/profiles/{profile['id']}/apply").status_code == 200
-            assert _builtin(first)["name"] == "Gemini"
+            assert _builtin(first)["name"] == "Default"
         finally:
             stop_service(first)
         second = launch_service(
@@ -202,7 +202,7 @@ def test_a_rename_between_runs_keeps_the_current_user_profile(tmp_path):
 
     assert listing["current"] == profile["id"]  # model-profiles.json is by id
     names = {p["id"]: p["name"] for p in listing["profiles"]}
-    assert names == {"gemini": NAME, profile["id"]: "DeepSeek"}
+    assert names == {"default": NAME, profile["id"]: "DeepSeek"}
     assert not any("event=当前配置改回" in line for line in second.output)
 
 
@@ -210,7 +210,7 @@ def test_a_task_from_before_profiles_has_the_builtin_profile_of_now(tmp_path):
     directory = tmp_path / "task"
     directory.mkdir()
     (directory / "task.json").write_text(json.dumps({"submitted_at": 1.0}), encoding="utf-8")
-    assert _task_profile(directory, NAME) == {"id": "gemini", "name": NAME}
+    assert _task_profile(directory, NAME) == {"id": "default", "name": NAME}
     (directory / "task.json").write_text(
         json.dumps({"profile_id": "gemini", "profile_name": "Gemini"}), encoding="utf-8"
     )
@@ -362,12 +362,12 @@ def test_a_rename_changes_no_request_body_and_no_cache_key(tmp_path):
         assert wire(before[kind]) == wire(after[kind])
         assert NAME not in wire(after[kind])
         assert ResponseCache.key(before[kind]) == ResponseCache.key(after[kind])
-    # And they are the keys pinned for the built-in profile before M5.
-    from tests.test_prompt_protections import GEMINI_BATCH_KEY
-    from tests.test_prompt_protections import GEMINI_REVIEW_KEY
+    # And they are the keys pinned for the built-in profile.
+    from tests.test_prompt_protections import BUILTIN_BATCH_KEY
+    from tests.test_prompt_protections import BUILTIN_REVIEW_KEY
 
-    assert ResponseCache.key(after["batch"]) == GEMINI_BATCH_KEY
-    assert ResponseCache.key(after["review"]) == GEMINI_REVIEW_KEY
+    assert ResponseCache.key(after["batch"]) == BUILTIN_BATCH_KEY
+    assert ResponseCache.key(after["review"]) == BUILTIN_REVIEW_KEY
 
 
 # -- a paper task with the fake model (heavy.sh) ---------------------------------
@@ -402,10 +402,10 @@ def test_a_task_after_a_rename_reports_the_name_and_hits_the_cache_of_before(tmp
         assert sent > 2
         assert len(model.requests) == sent, "the renamed run sent a request the first run had not"
 
-    assert final_1["profile"] == {"id": "gemini", "name": "Gemini"}
-    assert final_2["profile"] == {"id": "gemini", "name": NAME}
-    assert report_1["profile"]["name"] == "Gemini" and report_1["profile"]["id"] == "gemini"
-    assert report_2["profile"]["name"] == NAME and report_2["profile"]["id"] == "gemini"
+    assert final_1["profile"] == {"id": "default", "name": "Default"}
+    assert final_2["profile"] == {"id": "default", "name": NAME}
+    assert report_1["profile"]["name"] == "Default" and report_1["profile"]["id"] == "default"
+    assert report_2["profile"]["name"] == NAME and report_2["profile"]["id"] == "default"
     assert report_2["profile"]["models"] == report_1["profile"]["models"]
     assert records and {r["result"] for r in records} == {"cache_hit"}
     assert report_2["model"]["user_profile_rules"] is False
@@ -444,9 +444,9 @@ def test_a_name_changed_to_a_bad_one_while_the_service_runs_changes_nothing(tmp_
 
     assert [(b["name"], b.get("error")) for b in listings] == [(NAME, None)] * 3
     assert final["state"] == "succeeded", final["error"]
-    assert final["profile"] == {"id": "gemini", "name": NAME}
-    assert report["profile"]["name"] == NAME and report["profile"]["id"] == "gemini"
-    assert current == "gemini"
+    assert final["profile"] == {"id": "default", "name": NAME}
+    assert report["profile"]["name"] == NAME and report["profile"]["id"] == "default"
+    assert current == "default"
 
 
 def test_a_builtin_name_that_starts_with_a_dash_runs_a_task(tmp_path):
@@ -463,7 +463,7 @@ def test_a_builtin_name_that_starts_with_a_dash_runs_a_task(tmp_path):
             stop_service(service)
 
     assert final["state"] == "succeeded", final["error"]
-    assert final["profile"] == {"id": "gemini", "name": "-custom"}
+    assert final["profile"] == {"id": "default", "name": "-custom"}
     assert report["profile"]["name"] == "-custom"
 
 

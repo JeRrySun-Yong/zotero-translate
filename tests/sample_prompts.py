@@ -1,9 +1,8 @@
 """A fixed sample translation batch prompt and review prompt (M4 ticket 15).
 
-``tests/test_prompt_protections.py`` pins the built-in Gemini profile's
-request bodies of these two prompts by their cache keys, computed before
-ticket 15 on the integration branch (ce39e0b, whose ``engine/`` and ``src/``
-are a0f8ad4's): the user profiles' prompt rules must leave them unchanged.
+``tests/test_prompt_protections.py`` pins the built-in Default profile's
+request bodies of these two prompts by their cache keys: the user
+profiles' prompt rules must leave them unchanged.
 """
 import json
 from types import SimpleNamespace
@@ -37,7 +36,7 @@ CONTEXT = "## Paper context\nTitle: A Sample Paper on Structured Outputs\n### Se
 def body(prompt: str) -> dict:
     """The built-in flash role's request body (``ModelClient._body``, streaming off)."""
     return {
-        "model": "gemini-3.8-flash-high",
+        "model": "gpt-5-mini",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 1.0,
         "reasoning_effort": "high",

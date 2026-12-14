@@ -1,10 +1,10 @@
 """Prompt rules for user model profiles only (M4 ticket 15, ADR 0005 supplement).
 
 A user profile's task appends these blocks to its prompts; the built-in
-profile "Gemini" never gets them, so its request bodies, and the cache keys
+profile "Default" never gets them, so its request bodies, and the cache keys
 of its cached answers, stay as they were (``tests/test_prompt_protections.py``
 pins them). The prompts' shared text is the same for every profile: a
-user profile's prompt is Gemini's plus these blocks, nothing else.
+user profile's prompt is the built-in profile's plus these blocks, nothing else.
 
 - ``BATCH_RULES`` goes into every translation batch prompt, after the
   rule blocks (``TranslationConfig.batch_extra_rules``).
@@ -20,8 +20,8 @@ from the acceptance papers would bias the papers the rules are judged on.
 ``PipelineSettings.user_profile_rules`` turns them on, exactly when the
 settings are a user profile's (``load_profile_settings``): every user
 profile's task in the service, and ``run --profile-file``, which loads a
-profile's file (also a hand-written one) as it is. Gemini's two endpoint
-files cannot turn them on.
+profile's file (also a hand-written one) as it is. The built-in profile's
+two endpoint files cannot turn them on.
 """
 
 LITERAL_VALUES_RULE = (

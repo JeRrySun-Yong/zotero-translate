@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Zotero Translate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "把论文交给本机翻译服务，取回中文译文和双语对照 PDF。",
   "author": "JeRrySun-Yong",
   "homepage_url": "https://github.com/JeRrySun-Yong/zotero-translate",

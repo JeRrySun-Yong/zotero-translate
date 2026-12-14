@@ -23,7 +23,7 @@ from zotero_translate.settings import HEDGE_AFTER_SETTING
 HEADERS = {"X-Zotero-Translate": "1"}
 KEY = "sk-profile-secret-key-4321"
 PROFILE_MODEL = "fake-deepseek-v4.1-flash"
-GEMINI_MODELS = {FAKE_MODEL_NAME, ARGON_MODEL_NAME}
+BUILTIN_MODELS = {FAKE_MODEL_NAME, ARGON_MODEL_NAME}
 
 
 def _apply_new_profile(service, model: FakeModel, **fields) -> dict:
@@ -48,8 +48,8 @@ def _paper_requests(model: FakeModel) -> list:
 
 
 def test_a_task_submitted_after_apply_uses_the_profile_with_one_shared_budget(start_service):
-    with FakeModel(delay=0.05) as gemini, FakeModel(delay=0.05) as deepseek:
-        service = start_service(gemini, env={HEDGE_AFTER_SETTING: "1"})
+    with FakeModel(delay=0.05) as default_model, FakeModel(delay=0.05) as deepseek:
+        service = start_service(default_model, env={HEDGE_AFTER_SETTING: "1"})
         profile = _apply_new_profile(service, deepseek, concurrency=3)
         task_id = service.submit()
         final = service.wait(task_id)
@@ -58,7 +58,7 @@ def test_a_task_submitted_after_apply_uses_the_profile_with_one_shared_budget(st
 
     assert final["state"] == "succeeded", final["error"]
     assert final["profile"] == {"id": profile["id"], "name": "DeepSeek"}
-    assert gemini.requests == []
+    assert default_model.requests == []
     paper = _paper_requests(deepseek)
     assert len(paper) > 2
     assert {r.body["model"] for r in paper} == {PROFILE_MODEL}
@@ -85,8 +85,8 @@ def test_a_task_submitted_after_apply_uses_the_profile_with_one_shared_budget(st
 
 # M4 ticket 12: a profile with streaming on streams every request of its tasks.
 def test_a_task_of_a_streaming_profile_streams_every_request_and_records_them(start_service):
-    with FakeModel() as gemini, FakeModel() as deepseek:
-        service = start_service(gemini)
+    with FakeModel() as default_model, FakeModel() as deepseek:
+        service = start_service(default_model)
         _apply_new_profile(service, deepseek, stream=True)
         task_id = service.submit()
         final = service.wait(task_id)
@@ -104,29 +104,29 @@ def test_a_task_of_a_streaming_profile_streams_every_request_and_records_them(st
     assert {(r["result"], r["http_status"]) for r in sent} == {("succeeded", 200)}
 
 
-def test_a_gemini_task_reports_streaming_off(start_service):
-    with FakeModel() as gemini:
-        service = start_service(gemini)
+def test_a_builtin_task_reports_streaming_off(start_service):
+    with FakeModel() as default_model:
+        service = start_service(default_model)
         task_id = service.submit()
         final = service.wait(task_id)
         report = json.loads((service.data_dir / "tasks" / task_id / "report.json").read_text("utf-8"))
 
     assert final["state"] == "succeeded", final["error"]
-    assert all("stream" not in r.body for r in gemini.requests)
+    assert all("stream" not in r.body for r in default_model.requests)
     endpoints = report["model"]["endpoints"]
     assert endpoints["flash"]["stream"] is endpoints["argon"]["stream"] is False
 
 
 def test_tasks_keep_the_profile_they_were_submitted_with(tmp_path):
     """Applied while one task runs and one is queued: both, their requeue
-    after a restart and their automatic rerun stay on Gemini; the task
+    after a restart and their automatic rerun stay on Default; the task
     submitted after it goes to the profile."""
     pause = tmp_path / "pause"
     pause.mkdir()
-    with FakeModel() as gemini, FakeModel() as deepseek:
+    with FakeModel() as default_model, FakeModel() as deepseek:
         # The running task's next attempt fails (retryable) and is rerun.
-        gemini.fail_same_request(["500"] * 4, kind="dossier")
-        first = launch_service(gemini, tmp_path, env={"ZT_TEST_PAUSE_AFTER_MARKER": str(pause)})
+        default_model.fail_same_request(["500"] * 4, kind="dossier")
+        first = launch_service(default_model, tmp_path, env={"ZT_TEST_PAUSE_AFTER_MARKER": str(pause)})
         try:
             running = first.submit()
             assert first.wait_for(running, lambda s: s["state"] == "running", 30)
@@ -136,10 +136,10 @@ def test_tasks_keep_the_profile_they_were_submitted_with(tmp_path):
             statuses = {t: first.status(t) for t in (running, queued, after)}
         finally:
             stop_service(first)  # the running task is interrupted
-        assert gemini.requests == [] and _paper_requests(deepseek) == []
+        assert default_model.requests == [] and _paper_requests(deepseek) == []
 
         service = launch_service(
-            gemini,
+            default_model,
             tmp_path,
             data_dir=first.data_dir,
             env={"ZT_TEST_RERUN_WAITS_SECONDS": "1,1"},
@@ -150,8 +150,8 @@ def test_tasks_keep_the_profile_they_were_submitted_with(tmp_path):
         finally:
             stop_service(service)
 
-    gemini_profile = {"id": "gemini", "name": "Gemini"}
-    assert statuses[running]["profile"] == statuses[queued]["profile"] == gemini_profile
+    builtin_profile = {"id": "default", "name": "Default"}
+    assert statuses[running]["profile"] == statuses[queued]["profile"] == builtin_profile
     assert statuses[after]["profile"] == {"id": profile["id"], "name": "DeepSeek"}
     assert all(f["state"] == "succeeded" for f in finals.values()), finals
     # The running task: interrupted (1), requeued and failed (2), rerun (3).
@@ -161,11 +161,11 @@ def test_tasks_keep_the_profile_they_were_submitted_with(tmp_path):
     for task_id, attempts in ((running, (2, 3)), (queued, (1,))):
         for attempt in attempts:
             records = _records(service, task_id, attempt)
-            assert records and {r["model"] for r in records} <= GEMINI_MODELS, (task_id, attempt)
+            assert records and {r["model"] for r in records} <= BUILTIN_MODELS, (task_id, attempt)
     records = _records(service, after, 1)
     assert records and {r["model"] for r in records} == {PROFILE_MODEL}
     # The fake models' own logs agree: each endpoint got only its models.
-    assert gemini.requests and {r.body["model"] for r in gemini.requests} <= GEMINI_MODELS
+    assert default_model.requests and {r.body["model"] for r in default_model.requests} <= BUILTIN_MODELS
     assert {r.body["model"] for r in _paper_requests(deepseek)} == {PROFILE_MODEL}
-    assert service.report(running)["profile"]["id"] == "gemini"
+    assert service.report(running)["profile"]["id"] == "default"
     assert service.report(after)["profile"]["models"] == {"flash": PROFILE_MODEL, "argon": PROFILE_MODEL}

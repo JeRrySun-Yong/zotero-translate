@@ -5,9 +5,9 @@ const assert = require("node:assert/strict");
 const { createModelMenu } = require("../addon/content/model-menu.js");
 const { itemMenuLabel, modelMenuItems } = require("../addon/content/core.js");
 
-const GEMINI = { id: "gemini", name: "Gemini", builtin: true, tested: true };
+const DEFAULT_PROFILE = { id: "default", name: "Default", builtin: true, tested: true };
 const DEEPSEEK = { id: "0123456789ab", name: "DeepSeek", tested: true };
-const listing = (current) => ({ current, profiles: [GEMINI, DEEPSEEK] });
+const listing = (current) => ({ current, profiles: [DEFAULT_PROFILE, DEEPSEEK] });
 
 /** A client whose status() answers the test hands out, in its own time, and
  *  whose apply() answers at once (or fails when the test says so). */
@@ -43,7 +43,7 @@ test("a late answer to an earlier profile request does not overwrite a newer one
   const second = menu.refresh();
   client.answer(1, { listing: listing(DEEPSEEK.id) }); // the newest request answers first
   assert.equal(await second, true);
-  client.answer(0, { listing: listing(GEMINI.id) }); // the older one answers last
+  client.answer(0, { listing: listing(DEFAULT_PROFILE.id) }); // the older one answers last
   assert.equal(await first, false);
   assert.equal(menu.state().listing.current, DEEPSEEK.id);
 });
@@ -52,20 +52,20 @@ test("an answer that was already on its way when the user switched does not undo
   const client = heldClient();
   const menu = createModelMenu({ client });
   const warm = menu.refresh();
-  client.answer(0, { listing: listing(GEMINI.id) });
+  client.answer(0, { listing: listing(DEFAULT_PROFILE.id) });
   await warm;
-  assert.equal(menu.state().listing.current, GEMINI.id);
+  assert.equal(menu.state().listing.current, DEFAULT_PROFILE.id);
 
   const late = menu.refresh(); // asked before the click, answered after it
   assert.deepEqual(await menu.switchTo(DEEPSEEK.id), { ok: true });
-  client.answer(1, { listing: listing(GEMINI.id) });
+  client.answer(1, { listing: listing(DEFAULT_PROFILE.id) });
   assert.equal(await late, false);
 
   const { listing: shown } = menu.state();
   assert.equal(shown.current, DEEPSEEK.id);
   const items = modelMenuItems(shown);
   assert.deepEqual(items.map((item) => [item.label, item.checked]), [
-    ["Gemini", false],
+    ["Default", false],
     ["DeepSeek", true],
   ]);
   assert.equal(itemMenuLabel(items.find((item) => item.checked).label), "翻译为中文（DeepSeek）");
@@ -75,7 +75,7 @@ test("answers asked while the switch was under way do not undo it either", async
   const client = heldClient();
   const menu = createModelMenu({ client });
   const warm = menu.refresh();
-  client.answer(0, { listing: listing(GEMINI.id) });
+  client.answer(0, { listing: listing(DEFAULT_PROFILE.id) });
   await warm;
 
   let finishApply;
@@ -90,7 +90,7 @@ test("answers asked while the switch was under way do not undo it either", async
   const during = menu.refresh(); // the menu opened again while the switch was on its way
   finishApply();
   await switching;
-  client.answer(1, { listing: listing(GEMINI.id) }); // the service had not applied it yet
+  client.answer(1, { listing: listing(DEFAULT_PROFILE.id) }); // the service had not applied it yet
   assert.equal(await during, false);
   assert.equal(menu.state().listing.current, DEEPSEEK.id);
 });
@@ -99,20 +99,20 @@ test("two switches whose answers arrive out of order: the last click decides", a
   const client = heldClient();
   const menu = createModelMenu({ client });
   const warm = menu.refresh();
-  client.answer(0, { listing: listing(GEMINI.id) });
+  client.answer(0, { listing: listing(DEFAULT_PROFILE.id) });
   await warm;
-  assert.equal(menu.state().listing.current, GEMINI.id);
+  assert.equal(menu.state().listing.current, DEFAULT_PROFILE.id);
 
   const waiting = [];
   client.apply = (id) => new Promise((resolve) => waiting.push({ id, resolve }));
   const first = menu.switchTo(DEEPSEEK.id);
-  const second = menu.switchTo(GEMINI.id);
-  // The service applied DeepSeek and then Gemini; only the answers arrive reversed.
+  const second = menu.switchTo(DEFAULT_PROFILE.id);
+  // The service applied DeepSeek and then Default; only the answers arrive reversed.
   waiting[1].resolve({ ok: true });
   assert.deepEqual(await second, { ok: true });
   waiting[0].resolve({ ok: true }); // the older click's answer, too late
   assert.deepEqual(await first, { ok: true, superseded: true });
-  assert.equal(menu.state().listing.current, GEMINI.id);
+  assert.equal(menu.state().listing.current, DEFAULT_PROFILE.id);
 });
 
 test("a refused switch reports the reason, draws no change, and keeps the new answers counting", async () => {
@@ -120,10 +120,10 @@ test("a refused switch reports the reason, draws no change, and keeps the new an
   client.failing = "这份配置还没有通过测试连接";
   const menu = createModelMenu({ client });
   const warm = menu.refresh();
-  client.answer(0, { listing: listing(GEMINI.id) });
+  client.answer(0, { listing: listing(DEFAULT_PROFILE.id) });
   await warm;
   assert.deepEqual(await menu.switchTo(DEEPSEEK.id), { error: client.failing });
-  assert.equal(menu.state().listing.current, GEMINI.id);
+  assert.equal(menu.state().listing.current, DEFAULT_PROFILE.id);
 
   const again = menu.refresh();
   client.answer(1, { listing: listing(DEEPSEEK.id) });

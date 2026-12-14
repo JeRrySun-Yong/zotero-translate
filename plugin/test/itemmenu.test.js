@@ -225,11 +225,11 @@ test("an answer is not used when the selection changed under the open menu: a PD
 
 test("the base label names the current profile; （没有 PDF） goes after it", async () => {
   const env = environment({ pdfs: new Map([[10, true]]) });
-  const named = () => "翻译为中文（Gemini）";
+  const named = () => "翻译为中文（Default）";
   await env.show([regular(10)], null, named);
-  assert.deepEqual(stateOf(env.menu), { hidden: false, disabled: false, label: "翻译为中文（Gemini）" });
+  assert.deepEqual(stateOf(env.menu), { hidden: false, disabled: false, label: "翻译为中文（Default）" });
 
   env.pdfs.delete(10);
   await env.show([regular(10)], null, named);
-  assert.deepEqual(stateOf(env.menu), { hidden: false, disabled: true, label: "翻译为中文（Gemini）（没有 PDF）" });
+  assert.deepEqual(stateOf(env.menu), { hidden: false, disabled: true, label: "翻译为中文（Default）（没有 PDF）" });
 });

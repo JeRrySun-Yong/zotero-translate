@@ -111,7 +111,7 @@ flash's concurrency setting; argon's own setting is ignored, and the log
 says so. The engine's own concurrency still comes from flash's setting.
 
 Streamed requests (M4 ticket 12): with ``settings.stream`` (a user
-profile's setting, ``ZT_STREAM=1``; off for the built-in Gemini, whose
+profile's setting, ``ZT_STREAM=1``; off for the built-in profile, whose
 request bodies and cache keys stay as they were), the body asks for
 ``"stream": true`` and the answer is the stream's content deltas, joined
 (``_streamed_content``); thinking deltas are not read. The endpoint reads
@@ -287,6 +287,7 @@ class ModelClient:
         self.max_in_flight = 0
         self.forwarded_pages: list[int | None] = []  # one per request sent on to ``fallback``
         self.hedge_count = 0  # copies sent to ``fallback`` for this client's slow sends (not those given up)
+        self._reasoning_effort_unsupported = False
 
     @property
     def model(self) -> str:
@@ -461,8 +462,12 @@ class ModelClient:
             "model": self.settings.model,
             "messages": messages,
             "temperature": self.settings.temperature,
-            "reasoning_effort": self.settings.reasoning_effort,
         }
+        if self.settings.reasoning_effort is not None:
+            with self._lock:
+                reasoning_supported = not self._reasoning_effort_unsupported
+            if reasoning_supported:
+                body["reasoning_effort"] = self.settings.reasoning_effort
         if self.settings.stream:  # off: the body, and so its cache key, as before ticket 12
             body["stream"] = True
         return body
@@ -480,21 +485,38 @@ class ModelClient:
         content it returns is the endpoint's, stripped, with any key still in
         it: the caller that started the request redacts it (``_redact``).
         """
-        try:
-            status_code, data = self._post(body, timing, give_up, on_out)
-        except _Timeout:
-            self._count_timeout()
-            raise
-        except httpx.ConnectError as e:
-            raise _NetworkError("无法连接管线模型") from e
-        except httpx.TimeoutException as e:
-            self._count_timeout()
-            raise _Timeout(self._timeout_reason()) from e
-        except httpx.TransportError as e:
-            raise _NetworkError(f"与管线模型的网络连接出错：{type(e).__name__}") from e
-        finally:
-            if timing.started_at is not None:
-                timing.seconds = time.monotonic() - timing.sent
+        for stripped_retry in (False, True):
+            try:
+                status_code, data = self._post(body, timing, give_up, on_out)
+            except _Timeout:
+                self._count_timeout()
+                raise
+            except httpx.ConnectError as e:
+                raise _NetworkError("无法连接管线模型") from e
+            except httpx.TimeoutException as e:
+                self._count_timeout()
+                raise _Timeout(self._timeout_reason()) from e
+            except httpx.TransportError as e:
+                raise _NetworkError(f"与管线模型的网络连接出错：{type(e).__name__}") from e
+            finally:
+                if timing.started_at is not None:
+                    timing.seconds = time.monotonic() - timing.sent
+            if (
+                not stripped_retry
+                and status_code == 400
+                and "reasoning_effort" in body
+                and "reasoning_effort" in data.decode("utf-8", errors="replace").lower()
+            ):
+                with self._lock:
+                    self._reasoning_effort_unsupported = True
+                logger.warning(
+                    "model endpoint %s rejected reasoning_effort (HTTP 400); "
+                    "retrying without reasoning_effort and omitting it on subsequent requests",
+                    self.settings.model,
+                )
+                body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+                continue
+            break
         timing.http_status = status_code
         if status_code == 429:
             raise _HttpError("管线模型限流（HTTP 429）" + self._body_excerpt(data))
@@ -975,13 +997,17 @@ class _Hedged:
 
     def _run_send(self, candidate: _Candidate) -> None:
         client, timing = candidate.client, candidate.timing
+        out_reported = False
 
         def out(send) -> None:
+            nonlocal out_reported
             candidate.went_out(send)
-            if candidate.hedge:
-                with self.flash._lock:
-                    self.flash.hedge_count += 1
-            self._events.put(("out", candidate))
+            if not out_reported:
+                out_reported = True
+                if candidate.hedge:
+                    with self.flash._lock:
+                        self.flash.hedge_count += 1
+                self._events.put(("out", candidate))
 
         result = None
         try:

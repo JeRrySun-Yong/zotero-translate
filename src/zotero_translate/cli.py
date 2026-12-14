@@ -10,7 +10,7 @@ model response cache in the data directory.
 
 ``run`` takes either the built-in profile's two endpoint files
 (``--env-file``, ``--argon-env-file``, ``--concurrency``; their defaults are
-Gemini's files) or a user profile's one file (``--profile-file``, as the
+the built-in profile's files) or a user profile's one file (``--profile-file``, as the
 worker gets it, ADR 0005; ``--concurrency`` replaces the file's limit). The
 prompt rules for user profiles (M4 ticket 15) are on exactly with
 ``--profile-file``.
