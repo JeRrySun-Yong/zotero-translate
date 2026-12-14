@@ -105,7 +105,7 @@ rm -r "$TRIAL_DIR" "$TRIAL_DIR.log"
 完成：
 
 - 第一行是 `{"service": "zotero-translate", "version": "…"}`；
-- `/profiles` 的回答里 `"current": "gemini"`，`model` 和 `base_url` 是用户写的（回答里没有密钥）；
+- `/profiles` 的回答里 `"current": "default"`，`model` 和 `base_url` 是用户写的（回答里没有密钥）；
 - 日志只有一行 `{"url": "http://127.0.0.1:8921"}`；
 - 之后 `lsof -nP -iTCP:8921 -sTCP:LISTEN` 没有输出。
 
@@ -187,7 +187,7 @@ curl -s http://127.0.0.1:8920/health
 - 测试：
   - Python 用 `.venv/bin/pytest`。先只跑改动涉及的测试文件，最后再跑完整套件：`.venv/bin/pytest -n auto`，默认 3 个进程，峰值内存约 5–6 GB，开始前确认可用内存；`-n <N>` 改进程数。每个测试文件在一个进程里跑完，用例要能并行；
   - 新用例用 `tests/conftest.py` 的夹具（`start_service`、`tmp_path`）：端口自动选空闲的，数据目录和环境文件在用例自己的临时目录里。用例写进数据目录的任务，任务号用 `uuid.uuid4().hex`；
-  - 插件的纯逻辑用 `node --test plugin/test/`；
+  - 插件的纯逻辑用 `node --test plugin/test/*.test.js`；
   - `tests/test_real_model_smoke.py` 默认跳过，设 `ZT_REAL_MODEL_SMOKE=1` 才调用真实模型，消耗额度，先问用户。
 - 构建插件：`.venv/bin/python plugin/build.py`。
 - 开发时另起服务，不碰用户正在用的：

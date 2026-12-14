@@ -1,6 +1,14 @@
 # zotero-translate
 
-**English summary.** zotero-translate translates English academic papers from Zotero into Simplified Chinese. You right-click an item, a local service on your Mac translates the PDF with an OpenAI-compatible LLM endpoint of your choice (using a modified copy of the [BabelDOC](https://github.com/funstory-ai/BabelDOC) engine), and two PDFs are attached back to the item: a Chinese-only translation and a bilingual side-by-side version. It runs on macOS (tested on Apple silicon only) with Zotero 7–10, and is licensed under AGPL-3.0. The rest of this document is in Chinese. If you use an AI coding agent, open this repository with it: `AGENTS.md` tells the agent how to install and test everything.
+**[English Documentation](README.en.md) | 简体中文**
+
+[![CI](https://github.com/JeRrySun-Yong/zotero-translate/actions/workflows/ci.yml/badge.svg)](https://github.com/JeRrySun-Yong/zotero-translate/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.2.0-blue.svg)](https://github.com/JeRrySun-Yong/zotero-translate/releases/tag/v0.2.0)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-orange.svg)](LICENSE)
+[![Zotero 7-10](https://img.shields.io/badge/Zotero-7%E2%80%9310-red.svg)](plugin/addon/manifest.json)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](pyproject.toml)
+
+**English summary.** zotero-translate translates English academic papers from Zotero into Simplified Chinese. You right-click an item, a local service on your Mac translates the PDF with an OpenAI-compatible LLM endpoint of your choice (using a modified copy of the [BabelDOC](https://github.com/funstory-ai/BabelDOC) engine), and two PDFs are attached back to the item: a Chinese-only translation and a bilingual side-by-side version. It runs on macOS (tested on Apple silicon only) with Zotero 7–10, and is licensed under AGPL-3.0. See [README.en.md](README.en.md) for the full English documentation, [SECURITY.md](SECURITY.md) for our threat model, and [AGENTS.md](AGENTS.md) if you are using an AI coding agent.
 
 ---
 
@@ -50,7 +58,7 @@
 
 ### 对模型端点的要求
 
-- **接口。** 程序向 `<OPENAI_BASE_URL>/chat/completions` 发 POST，带 `Authorization: Bearer <密钥>`，请求体含 `model`、`messages`、`temperature`（1.0）和 `reasoning_effort`（`"high"`），从 `choices[0].message.content` 读回答。思考时间很长的模型可以打开流式（`ZT_STREAM=1`，见下）。不认识 `reasoning_effort` 的端点可能返回 HTTP 400。
+- **接口。** 程序向 `<OPENAI_BASE_URL>/chat/completions` 发 POST，带 `Authorization: Bearer <密钥>`，请求体含 `model`、`messages`、`temperature`（1.0）和 `reasoning_effort`（默认 `"high"`，可通过 `ZT_REASONING_EFFORT` 设为 `high`、`medium`、`low` 或 `none`/`off` 省略该字段），从 `choices[0].message.content` 读回答。思考时间很长的模型可以打开流式（`ZT_STREAM=1`，见下）。如果端点因不认识 `reasoning_effort` 返回 HTTP 400，程序会自动去掉 `reasoning_effort` 重试。
 - **模型。** 要能严格按指令输出 JSON 和保持格式的强推理模型。论文档案那一步会把整篇论文的文字放进一个请求，约每页 1000–1500 token，所以上下文窗口建议不小于 128K token。
 - **请求量和用时。** 一篇 22–31 页的论文约 270–450 次请求，端点正常时约 5–9 分钟（3 篇测试论文：299–511 秒，273–441 次请求）。端点响应慢的时候，同样的论文曾经用到十几、二十几分钟。费用按你的端点计价，建议先拿一两篇试。
 - **并发。** 主模型默认同时最多发 40 个请求，独立的副模型默认 16 个；两个角色填同一个端点时共用一份额度，合计 40 个（见[配置模型](#配置模型)）。端点限流时调小。
@@ -110,18 +118,19 @@ nano ~/.config/zotero-translate/argon.env
 文件每行写 `键=值`，两个文件格式相同。`#` 开头的整行是注释；值后面不能跟行内注释。
 
 ```
-OPENAI_BASE_URL=https://api.example.com/v1
+OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_API_KEY=填你自己的密钥
-AI_DEFAULT_MODEL=填你的模型 ID
-ZT_PROFILE_NAME=我的模型
+AI_DEFAULT_MODEL=gpt-5-mini
+ZT_PROFILE_NAME=Default
 ```
 
 | 键 | 必需 | 含义 |
 |---|---|---|
 | `OPENAI_BASE_URL` | 是 | 端点地址，程序在它后面加 `/chat/completions`。例如 `https://api.openai.com/v1` |
 | `OPENAI_API_KEY` | 是 | 密钥 |
-| `AI_DEFAULT_MODEL` | 建议总是写 | 模型 ID，填端点提供方给出的那个。不写时用程序里的默认值（`model.env` 是 `gemini-3.8-flash-high`，`argon.env` 是 `gemini-4-argon-high`），只有端点提供这个 ID 时才能用 |
-| `ZT_PROFILE_NAME` | 否 | 只写在 `model.env` 里。这份“内置配置”在右键菜单、设置页、任务窗口里显示的名字，最长 60 个字符；不写就叫 Gemini。翻译服务只在启动时读它，改了以后要重启服务；已经提交的任务保留提交时的名字 |
+| `AI_DEFAULT_MODEL` | 建议总是写 | 模型 ID，填端点提供方给出的那个。不写时用程序里的默认值（`model.env` 是 `gpt-5-mini`，`argon.env` 是 `gpt-5`），只有端点提供这个 ID 时才能用 |
+| `ZT_PROFILE_NAME` | 否 | 只写在 `model.env` 里。这份“内置配置”在右键菜单、设置页、任务窗口里显示的名字，最长 60 个字符；不写就叫 Default。翻译服务只在启动时读它，改了以后要重启服务；已经提交的任务保留提交时的名字 |
+| `ZT_REASONING_EFFORT` | 否 | 发往 `/chat/completions` 的 `reasoning_effort`：`high`（默认）、`medium`、`low`，或 `none` / `off`（请求体省略 `reasoning_effort`）。遇到不识别 `reasoning_effort` 并返回 HTTP 400 的端点时，程序会自动去掉该字段重试 |
 | `ZT_REQUEST_TIMEOUT_SECONDS` | 否 | 单个请求的超时秒数，默认 480。回答特别慢的模型可以写 900 |
 | `ZT_STREAM` | 否 | 写 `1` 则用流式请求。思考很久的模型，有的端点会在请求等了约两分钟还没有回答时断开连接（HTTP 524），这时打开 |
 | `ZT_CONCURRENCY` | 否 | 只写在 `argon.env` 里：副模型同时发出的请求上限，默认 16 |
@@ -153,7 +162,7 @@ TRIAL_DIR=$(mktemp -d)
 curl -s http://127.0.0.1:8921/health
 ```
 
-应返回 `{"service": "zotero-translate", "version": "0.1.0"}`（版本号以后会变）。回到第一个终端按 Ctrl-C 结束服务。临时目录里只有试启动留下的几个空文件，可以不管（系统会清理），也可以在原来的终端里 `rm -r "$TRIAL_DIR"`。
+应返回 `{"service": "zotero-translate", "version": "0.2.0"}`（版本号随版本更新）。回到第一个终端按 Ctrl-C 结束服务。临时目录里只有试启动留下的几个空文件，可以不管（系统会清理），也可以在原来的终端里 `rm -r "$TRIAL_DIR"`。
 
 启动即退出时，终端里就是原因：
 
@@ -265,7 +274,7 @@ launchctl bootout gui/$(id -u)/local.zotero-translate.service
 
 ### 4.1 提交
 
-在文献列表里选中一篇或几篇论文（可以多选），右键，选**“翻译为中文（配置名）”**。括号里是当前模型配置的名字（内置配置默认叫 Gemini，可以用 `ZT_PROFILE_NAME` 改）。
+在文献列表里选中一篇或几篇论文（可以多选），右键，选**“翻译为中文（配置名）”**。括号里是当前模型配置的名字（内置配置默认叫 Default，可以用 `ZT_PROFILE_NAME` 改）。
 
 - 选中的是条目或 PDF 附件都行。条目有多个 PDF 时，翻译第一个不是译文的 PDF。选中的东西里没有 PDF 时，这一项变灰并写着“（没有 PDF）”。
 - 提交时不弹窗口，不抢焦点。右下角出现“已提交 N 篇”的小提示，几秒后自己消失；点它会打开任务窗口。
