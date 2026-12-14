@@ -55,7 +55,7 @@ jobs:
 
       - name: Checkout repository
         if: steps.check-secret.outputs.configured == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv and Python 3.12
         if: steps.check-secret.outputs.configured == 'true'
