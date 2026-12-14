@@ -1,0 +1,41 @@
+name: Feature Request / 功能建议
+description: Suggest an improvement or new capability for zotero-translate / 提出功能改进或新特性建议
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 涉及模块
+      options:
+        - Zotero Plugin (plugin/addon) / Zotero 插件
+        - PDF Layout & Translation Engine (engine / BabelDOC) / PDF 版面与翻译引擎
+        - Translation Service & Profiles (src/zotero_translate) / 翻译服务与模型配置
+        - CLI / Packaging / Documentation / 命令行、打包或文档
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem & Motivation / 使用场景与痛点
+      description: What workflow or limitation motivates this request? / 什么使用场景或现有局限促使你提出该建议？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 期望方案
+      description: Describe how you envision this working. / 请描述你希望的交互方式或实现思路。
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context / 补充说明
+      description: Optional screenshots, sample paper characteristics, or references (no API keys or raw `.env` files). / 可附截图、论文排版特征或参考资料（勿包含密钥或 `.env` 文件）。
+    validations:
+      required: false

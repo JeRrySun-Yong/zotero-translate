@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plugin-tests:
+    name: Plugin JS Tests & XPI Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run plugin unit tests
+        run: node --test plugin/test/*.test.js
+
+      - name: Build XPI package
+        run: |
+          python3 plugin/build.py
+          test -f plugin/dist/zotero-translate.xpi
+          test -f plugin/dist/update.json
+
+  python-tests:
+    name: Python Suite (macOS arm64)
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Verify CLI entrypoint
+        run: .venv/bin/zotero-translate --help
+
+      - name: Run pytest suite
+        run: .venv/bin/pytest -n 2

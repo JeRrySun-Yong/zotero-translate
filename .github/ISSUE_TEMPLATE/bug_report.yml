@@ -1,0 +1,83 @@
+name: Bug Report / 问题反馈
+description: Report a bug in zotero-translate (service, Zotero plugin, or PDF layout engine) / 反馈翻译服务、Zotero 插件或排版引擎的问题
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **Security Notice / 安全提醒：**
+        > **NEVER** paste your `OPENAI_API_KEY`, `sk-...` tokens, bearer headers, or raw `model.env` / `argon.env` / `profiles/*.env` files here!
+        > **切勿**在此粘贴 `OPENAI_API_KEY`、`sk-...` 密钥、认证请求头或原始 `model.env` / `argon.env` / `profiles/*.env` 文件！
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 问题模块
+      description: Which part of zotero-translate is affected? / 问题主要出现在哪个模块？
+      options:
+        - Zotero Plugin (plugin/addon) / Zotero 插件
+        - PDF Layout & Translation Engine (engine / BabelDOC) / PDF 版面与翻译引擎
+        - macOS Service Daemon / LaunchAgent (src/zotero_translate) / macOS 后台服务
+        - Model Endpoint Compatibility (OpenAI / Gemini / DeepSeek) / 模型端点兼容性
+        - CLI / Packaging / 命令行或打包
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Description / 问题描述
+      description: Describe what happened vs. what you expected. / 请简述实际现象与预期行为。
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS & Chip Version / macOS 与芯片版本
+      description: Run `sw_vers -productVersion` and `uname -m` in Terminal. / 请在终端运行 `sw_vers -productVersion` 和 `uname -m`。
+      placeholder: "e.g., macOS 15.2 / arm64"
+    validations:
+      required: true
+
+  - type: input
+    id: zotero_version
+    attributes:
+      label: Zotero Version / Zotero 版本
+      description: Check Zotero → About Zotero (7, 8, 9, or 10). / 在 Zotero → 关于 Zotero 中查看版本。
+      placeholder: "e.g., Zotero 7.0.15"
+    validations:
+      required: true
+
+  - type: textarea
+    id: report_json
+    attributes:
+      label: Redacted `report.json` State & Error / 脱敏后的 `report.json` 状态与错误信息
+      description: |
+        Paste ONLY `state`, `failure_category`, `error`, and `failed_batches` (redact any private URLs, keys, or filenames).
+        仅粘贴 `state`、`failure_category`、`error` 和 `failed_batches`（注意删除任何密钥、私有 URL 或敏感路径）。
+      render: json
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      description: How can maintainers reproduce the issue? / 维护者如何复现该问题？
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: secret_hygiene
+    attributes:
+      label: Security Hygiene Check / 安全自查
+      options:
+        - label: I confirm this report contains NO API keys, tokens, or raw `.env` files. / 我确认本反馈不包含任何 API 密钥、令牌或原始 `.env` 文件。
+          required: true

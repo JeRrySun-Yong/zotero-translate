@@ -1,0 +1,132 @@
+name: Maintainer Smoke Evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Primary translation model (flash role)"
+        required: false
+        default: "gpt-5-mini"
+        type: string
+      secondary_model:
+        description: "Secondary/hedging model (argon role)"
+        required: false
+        default: "gpt-5"
+        type: string
+  pull_request:
+    types:
+      - labeled
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-eval:
+    name: Real-Model Pipeline Smoke Eval
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.label.name == 'run-smoke-eval' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: Check OpenAI API secret configuration
+        id: check-secret
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "${OPENAI_API_KEY}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::OPENAI_API_KEY secret is not configured; skipping real-model smoke evaluation."
+            {
+              echo "## Real-Model Smoke Evaluation (Skipped)"
+              echo ""
+              echo "\`OPENAI_API_KEY\` secret is not configured in this repository yet; exiting cleanly without running live model requests."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check-secret.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        if: steps.check-secret.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (frozen lockfile)
+        if: steps.check-secret.outputs.configured == 'true'
+        run: uv sync --frozen
+
+      - name: Warm BabelDOC model cache
+        if: steps.check-secret.outputs.configured == 'true'
+        run: .venv/bin/babeldoc --warmup
+
+      - name: Run real-model smoke test and summarize
+        if: steps.check-secret.outputs.configured == 'true'
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+          SMOKE_PRIMARY_MODEL: ${{ github.event.inputs.model || 'gpt-5-mini' }}
+          SMOKE_SECONDARY_MODEL: ${{ github.event.inputs.secondary_model || 'gpt-5' }}
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="${RUNNER_TEMP}/zt-smoke"
+          PYTEST_TEMP="${RUNNER_TEMP}/pytest-smoke"
+          JUNIT_PATH="${RUNNER_TEMP}/smoke-junit.xml"
+          BASE_URL="${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+
+          umask 077
+          mkdir -p "${SMOKE_DIR}" "${PYTEST_TEMP}"
+          MODEL_ENV="${SMOKE_DIR}/model.env"
+          ARGON_ENV="${SMOKE_DIR}/argon.env"
+
+          {
+            printf 'OPENAI_BASE_URL=%s\n' "${BASE_URL}"
+            printf 'OPENAI_API_KEY=%s\n' "${OPENAI_API_KEY}"
+            printf 'AI_DEFAULT_MODEL=%s\n' "${SMOKE_PRIMARY_MODEL}"
+          } > "${MODEL_ENV}"
+
+          {
+            printf 'OPENAI_BASE_URL=%s\n' "${BASE_URL}"
+            printf 'OPENAI_API_KEY=%s\n' "${OPENAI_API_KEY}"
+            printf 'AI_DEFAULT_MODEL=%s\n' "${SMOKE_SECONDARY_MODEL}"
+          } > "${ARGON_ENV}"
+
+          chmod 600 "${MODEL_ENV}" "${ARGON_ENV}"
+
+          set +e
+          ZT_REAL_MODEL_SMOKE=1 \
+            ZT_ENV_FILE="${MODEL_ENV}" \
+            ZT_ARGON_ENV_FILE="${ARGON_ENV}" \
+            .venv/bin/pytest tests/test_real_model_smoke.py \
+              --basetemp="${PYTEST_TEMP}" \
+              --junitxml="${JUNIT_PATH}"
+          PYTEST_STATUS=$?
+          set -e
+
+          .venv/bin/python scripts/maintainer_smoke_summary.py \
+            --junit-xml "${JUNIT_PATH}" \
+            --search-root "${PYTEST_TEMP}" \
+            --pytest-exit-code "${PYTEST_STATUS}" \
+            --primary-model "${SMOKE_PRIMARY_MODEL}" \
+            --secondary-model "${SMOKE_SECONDARY_MODEL}"
+
+          rm -rf "${SMOKE_DIR}"
+          exit "${PYTEST_STATUS}"
+
+      - name: Clean up temporary environment files
+        if: always() && steps.check-secret.outputs.configured == 'true'
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/zt-smoke"
